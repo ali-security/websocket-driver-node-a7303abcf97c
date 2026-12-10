@@ -1,5 +1,6 @@
 var Draft75 = require("../../../lib/websocket/driver/draft75"),
-    test    = require('jstest').Test
+    test    = require('jstest').Test,
+    Buffer  = require('safe-buffer').Buffer
 
 test.describe("Draft75", function() { with(this) {
   define("request", function() {
@@ -50,8 +51,42 @@ test.describe("Draft75", function() { with(this) {
         driver().start()
       }})
 
+      it("parses messages written before calling start()", function() { with(this) {
+        driver().io.write(Buffer.from([0x00, 0x48, 0x69, 0xff]))
+        assertEqual( "", message )
+        driver().start()
+        assertEqual( "Hi", message )
+      }})
+
       it("returns true", function() { with(this) {
         assertEqual( true, driver().start() )
+      }})
+
+      describe("when data written before start() exceeds maxLength", function() { with(this) {
+        before(function() { with(this) {
+          options().maxLength = 4
+        }})
+
+        it("buffers data up to maxLength", function() { with(this) {
+          driver().io.write(Buffer.from([0x00, 0x48, 0x69, 0xff]))
+          assertEqual( false, close )
+          assertEqual( "connecting", driver().getState() )
+          driver().start()
+          assertEqual( "Hi", message )
+        }})
+
+        it("closes the connection", function() { with(this) {
+          driver().io.write(Buffer.from([0x00, 0x48, 0x69, 0xff, 0x00]))
+          assertEqual( true, close )
+          assertEqual( "closed", driver().getState() )
+        }})
+
+        it("does not open the connection or emit messages on start()", function() { with(this) {
+          driver().io.write(Buffer.from([0x00, 0x48, 0x69, 0xff, 0x00]))
+          assertEqual( false, driver().start() )
+          assertEqual( false, open )
+          assertEqual( "", message )
+        }})
       }})
 
       it("triggers the onopen event", function() { with(this) {

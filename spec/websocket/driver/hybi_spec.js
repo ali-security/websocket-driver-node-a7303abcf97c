@@ -1,6 +1,7 @@
 var Hybi = require("../../../lib/websocket/driver/hybi"),
     deflate = require("permessage-deflate"),
-    test = require('jstest').Test
+    test = require('jstest').Test,
+    Buffer = require('safe-buffer').Buffer
 
 test.describe("Hybi", function() { with(this) {
   define("request", function() {
@@ -54,8 +55,50 @@ test.describe("Hybi", function() { with(this) {
         driver().start()
       }})
 
+      it("parses messages written before calling start()", function() { with(this) {
+        driver().io.write(Buffer.from([0x81, 0x82, 0x00, 0x00, 0x00, 0x00, 0x48, 0x69]))
+        assertEqual( "", message )
+        driver().start()
+        assertEqual( "Hi", message )
+      }})
+
+      it("does not throw when a data frame is written before calling start()", function() { with(this) {
+        driver().io.write(Buffer.from([0x81, 0x82, 0x00, 0x00, 0x00, 0x00, 0x48, 0x69]))
+        assertEqual( "", message )
+        assertEqual( false, error )
+        assertEqual( "connecting", driver().getState() )
+      }})
+
       it("returns true", function() { with(this) {
         assertEqual( true, driver().start() )
+      }})
+
+      describe("when data written before start() exceeds maxLength", function() { with(this) {
+        before(function() { with(this) {
+          options().maxLength = 8
+        }})
+
+        it("buffers data up to maxLength", function() { with(this) {
+          driver().io.write(Buffer.from([0x81, 0x82, 0x00, 0x00, 0x00, 0x00, 0x48, 0x69]))
+          assertEqual( false, error )
+          assertEqual( "connecting", driver().getState() )
+          driver().start()
+          assertEqual( "Hi", message )
+        }})
+
+        it("closes the socket with a too_large error", function() { with(this) {
+          driver().io.write(Buffer.from([0x81, 0x82, 0x00, 0x00, 0x00, 0x00, 0x48, 0x69, 0x81]))
+          assertEqual( "WebSocket frame length too large", error.message )
+          assertEqual( [1009, "WebSocket frame length too large"], close )
+          assertEqual( "closed", driver().getState() )
+        }})
+
+        it("does not open the connection or emit messages on start()", function() { with(this) {
+          driver().io.write(Buffer.from([0x81, 0x82, 0x00, 0x00, 0x00, 0x00, 0x48, 0x69, 0x81]))
+          assertEqual( false, driver().start() )
+          assertEqual( false, open )
+          assertEqual( "", message )
+        }})
       }})
 
       describe("with subprotocols", function() { with(this) {
